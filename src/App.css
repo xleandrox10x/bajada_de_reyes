@@ -16,6 +16,28 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .48; }
 [hidden] { display: none !important; }
+.animal-thumbnail { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.animal-preview-backdrop { z-index: 20; }
+.charge-animal-detail { margin-top: 10px; }
+.animal-quick-preview { position: fixed; z-index: 30; padding: 16px; color: #33473b; background: #fffefa; border: 1px solid #dce2d6; border-radius: 10px; box-shadow: 0 12px 40px #12261930; pointer-events: none; }
+.animal-quick-heading { display: flex; align-items: center; gap: 12px; }
+.animal-quick-heading img, .animal-quick-placeholder { width: 64px; height: 64px; flex-shrink: 0; object-fit: contain; background: #f0f2e9; border-radius: 8px; }
+.animal-quick-placeholder { display: grid; place-items: center; color: #789079; }
+.animal-quick-heading strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 15px; }
+.animal-quick-heading div > span { display: block; margin-top: 5px; color: #7b827a; font-size: 12px; }
+.animal-quick-label { margin: 14px 0 5px; color: #8a7448; font-size: 11px; font-weight: 700; }
+.animal-quick-details { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
+.animal-quick-preview > small { color: #859082; font-size: 10px; }
+.animal-quick-preview.is-pinned { pointer-events: auto; }
+.animal-row-actions { display: flex; align-items: center; gap: 10px; }
+.animal-image-editor { display: flex; align-items: center; gap: 15px; margin-top: 12px; }
+.animal-image-editor img { width: 120px; height: 100px; object-fit: contain; background: #f5f4ef; border-radius: 8px; }
+.animal-form-error { margin: 14px 0; color: #9c5145; font-size: 13px; line-height: 1.6; }
+.animal-preview-image { display: block; width: 100%; max-height: 300px; object-fit: contain; background: #f5f4ef; border-radius: 8px; }
+.animal-no-image { display: grid; justify-items: center; gap: 12px; padding: 35px; color: #859082; background: #f5f4ef; border-radius: 8px; }
+.animal-attributes { display: grid; gap: 16px; margin: 22px 0; }
+.animal-attributes dt { margin-bottom: 5px; color: #7b827a; font-size: 12px; }
+.animal-attributes dd { margin: 0; color: #33473b; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .analytics-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding: 20px; }
 .analytics-filters label { display: grid; flex: 1 1 180px; gap: 8px; color: #536456; font-size: 12px; }

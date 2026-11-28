@@ -161,3 +161,9 @@ insert into public.historial (
   ('20260000-0000-4000-8000-000000000041', '809d6225-370d-4700-8445-0f6d30a45957', 'Tio marco', 'd2a39d09-be76-40f6-aa10-3412c92d82ff', 'Voluntario', 'PAPA NOEL NUEVO — NUEVA ESTATUA', 2026, 'En espera'),
   ('20260000-0000-4000-8000-000000000042', '6b8e21b3-7af2-436d-a6fd-208c1f1e1249', 'America', null, 'Voluntario', 'DISFRAZ DE HUAILEJIA — VESTIRSE', 2026, 'En espera')
 on conflict (id) do nothing;
+
+-- Detalles e imagen opcional de los animalitos.
+alter table public.animals
+  add column if not exists details text not null default '',
+  add column if not exists image_url text;
+alter table public.animals alter column price set default 0;

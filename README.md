@@ -10,6 +10,8 @@ Aplicación React + Vite para registrar participantes, animalitos y asignaciones
 
 La primera vez que se conecte a una base vacía, la aplicación migrará los registros existentes de `localStorage` a Supabase. Conserva los datos locales como respaldo.
 
+Para habilitar los detalles y la imagen opcional de animalitos en una base existente, ejecuta `supabase/animal-details.sql` en el SQL Editor. El esquema completo también incluye esta actualización. Las imágenes JPG, PNG o WebP (hasta 10 MB) se redimensionan a un máximo de 1200 píxeles y se guardan como WebP junto al registro. Los montos antiguos se conservan internamente por compatibilidad con los cargos existentes; los animalitos nuevos se registran con monto cero. La tabla y el formulario del catálogo muestran detalles en lugar del monto.
+
 ## Historial y eliminación
 
 Los cargos activos se archivan únicamente al pulsar **Exportar PDF y guardar historial**. La exportación a Excel no modifica el historial. Al repetir la exportación a PDF se actualizan los cargos ya archivados sin duplicarlos. Los registros históricos de años anteriores se conservan.

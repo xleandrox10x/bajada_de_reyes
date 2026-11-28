@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleDollarSign,
   ClipboardList,
+  Eye,
   ChartNoAxesCombined,
   History,
   House,
@@ -22,10 +23,12 @@ import { supabase } from './lib/supabase'
 import './App.css'
 import { createModulePdf } from './lib/pdf'
 import Dashboard from './Dashboard'
+import { readAnimalImage } from './lib/animalImage'
+import AnimalDetailButton from './AnimalDetailButton'
 
 type View = 'inicio' | 'dashboard' | 'participantes' | 'animalitos' | 'cargos' | 'historial' | 'recaudado'
 type Participant = { id: string; name: string; createdAt: string }
-type Animal = { id: string; name: string; price: number; cargo?: string; createdAt: string }
+type Animal = { id: string; name: string; price: number; cargo?: string; details: string; imageUrl: string | null; createdAt: string }
 type CollectionStatus = 'Pagado' | 'Pendiente'
 type FulfillmentStatus = 'Cumplió' | 'En espera' | 'No cumplió'
 type CollectedAmount = { id: string; amount: number; status: CollectionStatus; responsibleId: string | null; createdAt: string }
@@ -225,7 +228,7 @@ async function loadDatabase() {
 
   return {
     participants: rows.participants.map((row) => ({ id: row.id, name: row.name, createdAt: row.created_at })),
-    animals: rows.animals.map((row) => ({ id: row.id, name: row.name, price: Number(row.price), cargo: row.cargo, createdAt: row.created_at })),
+    animals: rows.animals.map((row) => ({ id: row.id, name: row.name, price: Number(row.price), cargo: row.cargo, details: row.details ?? '', imageUrl: row.image_url ?? null, createdAt: row.created_at })),
     charges: rows.charges.map((row) => ({
       id: row.id,
       participantId: row.participant_id,
@@ -326,7 +329,31 @@ function App() {
   const [collectedPage, setCollectedPage] = useState(1)
   const [participantName, setParticipantName] = useState('')
   const [animalName, setAnimalName] = useState('')
-  const [animalPrice, setAnimalPrice] = useState('')
+  const [animalDetails, setAnimalDetails] = useState('')
+  const [animalImage, setAnimalImage] = useState<string | null>(null)
+  const [animalImageError, setAnimalImageError] = useState('')
+  const [isReadingAnimalImage, setIsReadingAnimalImage] = useState(false)
+  const [isSavingAnimal, setIsSavingAnimal] = useState(false)
+  const [previewAnimal, setPreviewAnimal] = useState<Animal | null>(null)
+  const [previewHistory, setPreviewHistory] = useState<HistoryEntry | null>(null)
+  const historyPreviewAnimal = animals.find((animal) => animal.id === previewHistory?.animalId)
+
+  useEffect(() => {
+    if (!previewAnimal && !previewHistory) return
+    const previousFocus = document.activeElement as HTMLElement | null
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setPreviewAnimal(null); setPreviewHistory(null) }
+      if (event.key === 'Tab') {
+        const buttons = document.querySelectorAll<HTMLButtonElement>('.animal-preview button')
+        const first = buttons[0]
+        const last = buttons[buttons.length - 1]
+        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
+        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
+      }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => { document.removeEventListener('keydown', handleKey); if (previousFocus?.isConnected) previousFocus.focus() }
+  }, [previewAnimal, previewHistory])
   const [animalCargo, setAnimalCargo] = useState(cargoTypes[0])
   const [chargeParticipantId, setChargeParticipantId] = useState('')
   const [chargeAnimalId, setChargeAnimalId] = useState('')
@@ -370,7 +397,7 @@ function App() {
   const participantPagination = paginate(filteredParticipants, participantPage)
   const filteredAnimals = animals.filter((animal) => {
     const query = search.toLocaleLowerCase('es')
-    return `${animal.name} ${animal.cargo ?? cargoTypes[0]}`.toLocaleLowerCase('es').includes(query)
+    return `${animal.name} ${animal.cargo ?? cargoTypes[0]} ${animal.details}`.toLocaleLowerCase('es').includes(query)
   })
   const animalPagination = paginate(filteredAnimals, animalPage)
   const currentYearCharges = charges.filter((charge) => charge.eventYear === currentEventYear)
@@ -404,7 +431,9 @@ function App() {
   function openAnimal(id?: string) {
     const animal = animals.find((item) => item.id === id)
     setAnimalName(animal?.name ?? '')
-    setAnimalPrice(animal ? String(animal.price) : '')
+    setAnimalDetails(animal?.details ?? '')
+    setAnimalImage(animal?.imageUrl ?? null)
+    setAnimalImageError('')
     setAnimalCargo(animal?.cargo ?? cargoTypes[0])
     setModal({ kind: 'animal', id })
   }
@@ -421,7 +450,17 @@ function App() {
   }
 
   function closeModal() {
+    if (isSavingAnimal || isReadingAnimalImage) return
     setModal(null)
+  }
+
+  async function selectAnimalImage(file?: File) {
+    if (!file) return
+    setAnimalImageError('')
+    setIsReadingAnimalImage(true)
+    try { setAnimalImage(await readAnimalImage(file)) }
+    catch (error) { setAnimalImageError(error instanceof Error ? error.message : 'No se pudo leer la imagen. Prueba con otra.') }
+    finally { setIsReadingAnimalImage(false) }
   }
 
   async function saveParticipant(event: FormEvent<HTMLFormElement>) {
@@ -450,8 +489,8 @@ function App() {
   async function saveAnimal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = animalName.trim()
-    const price = Number(animalPrice)
-    if (!name || !Number.isFinite(price) || price < 0) return
+    if (!name || isSavingAnimal || isReadingAnimalImage) return
+    const price = animals.find((item) => item.id === modal?.id)?.price ?? 0
     if (!supabase) {
       setDatabaseError('Supabase no está configurado. Revisa las variables VITE_SUPABASE_* en .env.local.')
       return
@@ -459,19 +498,21 @@ function App() {
     const id = modal?.id ?? makeId()
     const cargo = animalCargo.trim() || cargoTypes[0]
     const createdAt = animals.find((item) => item.id === modal?.id)?.createdAt ?? makeTimestamp()
-    const { error } = await supabase.from('animals').upsert({ id, name, price, cargo, created_at: createdAt })
-    if (error) {
-      setDatabaseError(errorMessage(error))
-      return
-    }
-    if (modal?.id) {
-      setAnimals((items) => items.map((item) => item.id === modal.id ? { ...item, name, price, cargo, createdAt } : item))
-      setCharges((items) => items.map((item) => item.animalId === modal.id ? { ...item, animalPrice: price, amount: price } : item))
-    } else {
-      setAnimals((items) => [...items, { id, name, price, cargo, createdAt }])
-    }
-    setAnimalPage(1)
-    closeModal()
+    const details = animalDetails.trim()
+    setIsSavingAnimal(true)
+    setAnimalImageError('')
+    try {
+      const { error } = await supabase.from('animals').upsert({ id, name, price, cargo, details, image_url: animalImage, created_at: createdAt })
+      if (error) throw error
+      const saved = { id, name, price, cargo, details, imageUrl: animalImage, createdAt }
+      setAnimals((items) => modal?.id ? items.map((item) => item.id === id ? saved : item) : [...items, saved])
+      setAnimalPage(1)
+      setModal(null)
+    } catch (error) {
+      const message = errorMessage(error)
+      setAnimalImageError(message.includes('SQL') || message.includes('schema') || message.includes('column')
+        ? 'Ejecuta supabase/animal-details.sql en el SQL Editor de Supabase para habilitar detalles e imágenes. Luego vuelve a guardar.' : message)
+    } finally { setIsSavingAnimal(false) }
   }
 
   async function saveCharge(event: FormEvent<HTMLFormElement>) {
@@ -713,9 +754,9 @@ function App() {
         const assigned = charges.filter((charge) => charge.participantId === participant.id)
         return [participant.name, assigned.map((charge) => animals.find((item) => item.id === charge.animalId)?.name ?? 'Animalito eliminado').join(', ') || 'Sin asignaciones', assigned.reduce((total, charge) => total + (animals.find((item) => item.id === charge.animalId)?.price ?? charge.animalPrice), 0), formatDate(participant.createdAt)]
       })]],
-      ['Animalitos', [['Animalito', 'Monto (S/)', 'Cargo registrado', 'Fecha de registro', 'Observaciones'], ...filteredAnimals.map((animal) => [
+      ['Animalitos', [['Animalito', 'Detalles', 'Cargo registrado', 'Fecha de registro', 'Observaciones'], ...filteredAnimals.map((animal) => [
         animal.name,
-        animal.price,
+        animal.details,
         animal.cargo ?? cargoTypes[0],
         formatDate(animal.createdAt),
         charges.filter((charge) => charge.animalId === animal.id).map((charge) => charge.observations.trim()).filter(Boolean).join(' | '),
@@ -813,7 +854,7 @@ function App() {
             <div>
               <p className="eyebrow">CONTROL DE LA CELEBRACIÓN</p>
               <h1>{view === 'inicio' ? 'Bajada de Reyes' : pageTitle}</h1>
-              <p className="heading-subtitle">{view === 'dashboard' ? 'Explora la participación, los cargos y el cumplimiento de cada celebración.' : view === 'inicio' ? 'Registro y seguimiento de los cargos del pesebre.' : `Administra ${view === 'participantes' ? 'a las personas de la celebración' : view === 'animalitos' ? 'el catálogo, los montos y el tipo de cargo' : view === 'cargos' ? 'las asignaciones de la celebración 2027' : view === 'historial' ? 'los cargos, responsables y cumplimiento por año' : 'los ingresos de la celebración'}.`}</p>
+              <p className="heading-subtitle">{view === 'dashboard' ? 'Explora la participación, los cargos y el cumplimiento de cada celebración.' : view === 'inicio' ? 'Registro y seguimiento de los cargos del pesebre.' : `Administra ${view === 'participantes' ? 'a las personas de la celebración' : view === 'animalitos' ? 'el catálogo, las imágenes y los detalles' : view === 'cargos' ? 'las asignaciones de la celebración 2027' : view === 'historial' ? 'los cargos, responsables y cumplimiento por año' : 'los ingresos de la celebración'}.`}</p>
             </div>
             {view !== 'inicio' && view !== 'dashboard' && view !== 'recaudado' && view !== 'historial' && (
               <button
@@ -851,7 +892,7 @@ function App() {
                 <aside className="panel shortcuts-panel">
                   <div className="panel-heading"><div><p className="eyebrow">ACCESO RÁPIDO</p><h2>Crear un registro</h2></div></div>
                   <button type="button" className="shortcut-row" onClick={() => openParticipant()}><span className="shortcut-icon green-icon"><UsersRound size={17} /></span><span><strong>Participante</strong><small>Agregar a la familia</small></span><Plus size={16} /></button>
-                  <button type="button" className="shortcut-row" onClick={() => openAnimal()}><span className="shortcut-icon red-icon"><PawPrint size={17} /></span><span><strong>Animalito</strong><small>Registrar precio</small></span><Plus size={16} /></button>
+                  <button type="button" className="shortcut-row" onClick={() => openAnimal()}><span className="shortcut-icon red-icon"><PawPrint size={17} /></span><span><strong>Animalito</strong><small>Agregar al catálogo</small></span><Plus size={16} /></button>
                   <button type="button" className="shortcut-row" onClick={() => openCharge()} disabled={!participants.length || !animals.length}><span className="shortcut-icon gold-icon"><ClipboardList size={17} /></span><span><strong>Asignar cargo</strong><small>Elegir participante y animalito</small></span><Plus size={16} /></button>
                   <div className="shortcut-footnote">Puedes registrar varios cargos por persona y asignar un mismo animalito a varias personas.</div>
                 </aside>
@@ -871,7 +912,7 @@ function App() {
             <section className="panel data-panel">
               <div className="bulk-actions"><label><input type="checkbox" aria-label="Seleccionar todos los resultados filtrados" disabled={!visibleRows.length || isDeleting} checked={visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...visibleRows.map((row) => row.id)])] : selectedIds.filter((id) => !visibleRows.some((row) => row.id === id)))} /> Seleccionar resultados ({visibleRows.length})</label><span>{selectedInTab.length} seleccionados</span><button type="button" className="button button-secondary danger-action" disabled={!selectedInTab.length || isDeleting} onClick={() => deleteRows(false)}>Eliminar seleccionados</button><button type="button" className="button button-secondary danger-action" disabled={!tabRows.length || isDeleting} onClick={() => deleteRows(true)}>Eliminar todos ({tabRows.length})</button></div>
               <div className="panel-toolbar"><div><p className="eyebrow">CATÁLOGO DEL PESEBRE</p><h2>{animals.length} {animals.length === 1 ? 'animalito' : 'animalitos'}</h2></div><SearchBox value={search} onChange={(value) => { setSearch(value); setAnimalPage(1) }} placeholder="Buscar animalito" /></div>
-              {filteredAnimals.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Animalito</th><th>Monto</th><th>Cargo registrado</th><th>Fecha y hora</th><th>Asignaciones</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{animalPagination.items.map((animal) => { const assignmentCount = charges.filter((item) => item.animalId === animal.id).length; return <tr key={animal.id}>{selectionCell(animal.id, animal.name)}<td><span className="name-with-icon"><span className="animal-avatar"><PawPrint size={16} /></span><span className="name-cell">{animal.name}</span></span></td><td className="amount-cell">{currency.format(animal.price)}</td><td>{animal.cargo ?? cargoTypes[0]}</td><td>{formatDate(animal.createdAt)}</td><td>{assignmentCount}</td><td><RowActions onEdit={() => openAnimal(animal.id)} onDelete={() => removeAnimal(animal)} /></td></tr> })}</tbody></table></div><Pagination currentPage={animalPagination.currentPage} pageCount={animalPagination.pageCount} totalItems={filteredAnimals.length} label="animalitos" onPageChange={setAnimalPage} /></> : <EmptyState icon={PawPrint} title={search ? 'No encontramos coincidencias' : 'El catálogo está vacío'} detail={search ? 'Prueba con otro nombre o cargo.' : 'Registra los animalitos con su monto y cargo.'} actionLabel={!search ? 'Agregar animalito' : undefined} onAction={!search ? () => openAnimal() : undefined} />}
+              {filteredAnimals.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Animalito</th><th>Detalles</th><th>Cargo registrado</th><th>Fecha y hora</th><th>Asignaciones</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{animalPagination.items.map((animal) => { const assignmentCount = charges.filter((item) => item.animalId === animal.id).length; return <tr key={animal.id}>{selectionCell(animal.id, animal.name)}<td><span className="name-with-icon"><span className="animal-avatar">{animal.imageUrl ? <img src={animal.imageUrl} alt="" className="animal-thumbnail" /> : <PawPrint size={16} />}</span><span className="name-cell">{animal.name}</span></span></td><td className="observation-cell" title={animal.details}>{animal.details || '—'}</td><td>{animal.cargo ?? cargoTypes[0]}</td><td>{formatDate(animal.createdAt)}</td><td>{assignmentCount}</td><td><div className="animal-row-actions"><button type="button" className="button button-secondary" onClick={() => setPreviewAnimal(animal)} aria-label={`Vista previa de ${animal.name}`}><Eye size={15} />Vista previa</button><RowActions onEdit={() => openAnimal(animal.id)} onDelete={() => removeAnimal(animal)} /></div></td></tr> })}</tbody></table></div><Pagination currentPage={animalPagination.currentPage} pageCount={animalPagination.pageCount} totalItems={filteredAnimals.length} label="animalitos" onPageChange={setAnimalPage} /></> : <EmptyState icon={PawPrint} title={search ? 'No encontramos coincidencias' : 'El catálogo está vacío'} detail={search ? 'Prueba con otro nombre o cargo.' : 'Registra los animalitos con sus detalles, cargo y una imagen opcional.'} actionLabel={!search ? 'Agregar animalito' : undefined} onAction={!search ? () => openAnimal() : undefined} />}
             </section>
           )}
 
@@ -893,7 +934,7 @@ function App() {
             <section className="panel data-panel">
               <div className="bulk-actions"><label><input type="checkbox" aria-label="Seleccionar todos los resultados filtrados" disabled={!visibleRows.length || isDeleting} checked={visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...visibleRows.map((row) => row.id)])] : selectedIds.filter((id) => !visibleRows.some((row) => row.id === id)))} /> Seleccionar resultados ({visibleRows.length})</label><span>{selectedInTab.length} seleccionados</span><button type="button" className="button button-secondary danger-action" disabled={!selectedInTab.length || isDeleting} onClick={() => deleteRows(false)}>Eliminar seleccionados</button><button type="button" className="button button-secondary danger-action" disabled={!tabRows.length || isDeleting} onClick={() => deleteRows(true)}>Eliminar todos ({tabRows.length})</button></div>
               <div className="panel-toolbar history-toolbar"><div><p className="eyebrow">REGISTRO POR AÑO</p><h2>{filteredHistory.length} {filteredHistory.length === 1 ? 'cargo en historial' : 'cargos en historial'}</h2></div><div className="history-filters"><label className="year-filter"><span>Año</span><select value={historyYearFilter} onChange={(event) => { setHistoryYearFilter(event.target.value as 'Todos' | '2026' | '2027'); setHistoryPage(1) }}><option value="Todos">Todos</option><option value="2026">2026</option><option value="2027">2027</option></select></label><SearchBox value={search} onChange={(value) => { setSearch(value); setHistoryPage(1) }} placeholder="Buscar participante o cargo" /></div></div>
-              {filteredHistory.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Año</th><th>Participante</th><th>Cargo</th><th>Animal relacionado</th><th>Observaciones / detalle</th><th>Cumplimiento</th><th>Fecha y hora</th></tr></thead><tbody>{historyPagination.items.map((entry) => <tr key={entry.id}>{selectionCell(entry.id, 'registro')}<td>{entry.eventYear}</td><td className="name-cell">{entry.participantName}</td><td>{entry.cargo}</td><td>{entry.animalName || '—'}</td><td className="observation-cell" title={entry.detail}>{entry.detail || '—'}</td><td><select className="fulfillment-select" aria-label={`Cumplimiento de ${entry.participantName}`} value={entry.fulfillmentStatus} onChange={(event) => updateHistoryFulfillmentStatus(entry, event.target.value as FulfillmentStatus)}>{fulfillmentStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></td><td>{formatDate(entry.createdAt)}</td></tr>)}</tbody></table></div><Pagination currentPage={historyPagination.currentPage} pageCount={historyPagination.pageCount} totalItems={filteredHistory.length} label="cargos del historial" onPageChange={setHistoryPage} /></> : <EmptyState icon={History} title={search || historyYearFilter !== 'Todos' ? 'No encontramos cargos' : 'Aún no hay historial'} detail={search || historyYearFilter !== 'Todos' ? 'Prueba con otro año o término de búsqueda.' : 'Guarda los cargos desde el botón Guardar todos en Historial del módulo Cargos.'} />}
+              {filteredHistory.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Año</th><th>Participante</th><th>Cargo</th><th>Animal relacionado</th><th>Observaciones / detalle</th><th>Cumplimiento</th><th>Fecha y hora</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{historyPagination.items.map((entry) => <tr key={entry.id}>{selectionCell(entry.id, 'registro')}<td>{entry.eventYear}</td><td className="name-cell">{entry.participantName}</td><td>{entry.cargo}</td><td>{entry.animalName || '—'}</td><td className="observation-cell" title={entry.detail}>{entry.detail || '—'}</td><td><select className="fulfillment-select" aria-label={`Cumplimiento de ${entry.participantName}`} value={entry.fulfillmentStatus} onChange={(event) => updateHistoryFulfillmentStatus(entry, event.target.value as FulfillmentStatus)}>{fulfillmentStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></td><td>{formatDate(entry.createdAt)}</td><td><button type="button" className="button button-secondary" aria-label={`Vista previa del registro de ${entry.participantName}, año ${entry.eventYear}`} onClick={() => setPreviewHistory(entry)}><Eye size={15} />Vista previa</button></td></tr>)}</tbody></table></div><Pagination currentPage={historyPagination.currentPage} pageCount={historyPagination.pageCount} totalItems={filteredHistory.length} label="cargos del historial" onPageChange={setHistoryPage} /></> : <EmptyState icon={History} title={search || historyYearFilter !== 'Todos' ? 'No encontramos cargos' : 'Aún no hay historial'} detail={search || historyYearFilter !== 'Todos' ? 'Prueba con otro año o término de búsqueda.' : 'Guarda los cargos desde el botón Guardar todos en Historial del módulo Cargos.'} />}
             </section>
           )}
 
@@ -911,20 +952,54 @@ function App() {
         </div>
       </main>
 
+      {previewHistory && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewHistory(null) }}>
+        <section className="modal animal-preview" role="dialog" aria-modal="true" aria-labelledby="history-preview-title">
+          <div className="modal-heading"><div><p className="eyebrow">VISTA PREVIA DEL HISTORIAL · {previewHistory.eventYear}</p><h2 id="history-preview-title">{previewHistory.participantName}</h2></div><button autoFocus type="button" className="icon-button" aria-label="Cerrar vista previa" onClick={() => setPreviewHistory(null)}><X size={19} /></button></div>
+          {historyPreviewAnimal?.imageUrl ? <img className="animal-preview-image" src={historyPreviewAnimal.imageUrl} alt={historyPreviewAnimal.name} /> : <div className="animal-no-image"><PawPrint size={42} /><span>Sin imagen adjunta</span></div>}
+          <dl className="animal-attributes">
+            <div><dt>Participante</dt><dd>{previewHistory.participantName}</dd></div>
+            <div><dt>Año</dt><dd>{previewHistory.eventYear}</dd></div>
+            <div><dt>Cargo</dt><dd>{previewHistory.cargo}</dd></div>
+            <div><dt>Animal relacionado</dt><dd>{previewHistory.animalName || 'Sin animal relacionado'}</dd></div>
+            <div><dt>Observaciones / detalle del registro</dt><dd>{previewHistory.detail || 'Sin observaciones'}</dd></div>
+            <div><dt>Cumplimiento</dt><dd>{previewHistory.fulfillmentStatus}</dd></div>
+            <div><dt>Fecha de registro</dt><dd>{formatDate(previewHistory.createdAt)}</dd></div>
+            {historyPreviewAnimal && <div><dt>Detalles actuales del animalito</dt><dd>{historyPreviewAnimal.details || 'Sin detalles'}</dd></div>}
+          </dl>
+          {historyPreviewAnimal?.imageUrl && <p className="analytics-note">La imagen corresponde al animalito del catálogo actual.</p>}
+          <div className="modal-actions"><button type="button" className="button button-primary" onClick={() => setPreviewHistory(null)}>Cerrar</button></div>
+        </section>
+      </div>}
+
+      {previewAnimal && <div className="modal-backdrop animal-preview-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewAnimal(null) }}>
+        <section className="modal animal-preview" role="dialog" aria-modal="true" aria-labelledby="animal-preview-title">
+          <div className="modal-heading"><div><p className="eyebrow">VISTA PREVIA DEL ANIMALITO</p><h2 id="animal-preview-title">{previewAnimal.name}</h2></div><button autoFocus type="button" className="icon-button" aria-label="Cerrar vista previa" onClick={() => setPreviewAnimal(null)}><X size={19} /></button></div>
+          {previewAnimal.imageUrl ? <img className="animal-preview-image" src={previewAnimal.imageUrl} alt={previewAnimal.name} /> : <div className="animal-no-image"><PawPrint size={42} /><span>Sin imagen adjunta</span></div>}
+          <dl className="animal-attributes"><div><dt>Nombre</dt><dd>{previewAnimal.name}</dd></div><div><dt>Cargo</dt><dd>{previewAnimal.cargo ?? cargoTypes[0]}</dd></div><div><dt>Detalles</dt><dd>{previewAnimal.details || 'Sin detalles'}</dd></div><div><dt>Fecha de registro</dt><dd>{formatDate(previewAnimal.createdAt)}</dd></div><div><dt>Asignaciones actuales</dt><dd>{charges.filter((row) => row.animalId === previewAnimal.id).length}</dd></div></dl>
+          <div className="modal-actions"><button type="button" className="button button-primary" onClick={() => setPreviewAnimal(null)}>Cerrar</button></div>
+        </section>
+      </div>}
+
       {modal && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal() }}>
+        <div className="modal-backdrop" role="presentation" inert={Boolean(previewAnimal)} aria-hidden={previewAnimal ? true : undefined} onMouseDown={(event) => { if (event.target === event.currentTarget) closeModal() }}>
           <section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
             <div className="modal-heading"><div><p className="eyebrow">FAMILIA MALLMA</p><h2 id="modal-title">{modal.id ? 'Editar' : 'Nuevo'} {modal.kind === 'participant' ? 'participante' : modal.kind === 'animal' ? 'animalito' : 'cargo'}</h2></div><button type="button" className="icon-button close-button" aria-label="Cerrar" onClick={closeModal}><X size={19} /></button></div>
             {modal.kind === 'participant' && <form onSubmit={saveParticipant}><label className="field-label" htmlFor="participant-name">Nombre completo</label><input id="participant-name" autoFocus required maxLength={100} value={participantName} onChange={(event) => setParticipantName(event.target.value)} placeholder="Ej. María Mallma" /><div className="modal-actions"><button type="button" className="button button-quiet" onClick={closeModal}>Cancelar</button><button type="submit" className="button button-primary">Guardar participante</button></div></form>}
             {modal.kind === 'animal' && <form onSubmit={saveAnimal}>
               <label className="field-label" htmlFor="animal-name">Nombre del animalito</label><input id="animal-name" autoFocus required maxLength={80} value={animalName} onChange={(event) => setAnimalName(event.target.value)} placeholder="Ej. Borreguito" />
-              <label className="field-label" htmlFor="animal-price">Monto <span className="field-hint">en soles (S/)</span></label><div className="money-input"><span>S/</span><input id="animal-price" type="number" required min="0" step="0.01" value={animalPrice} onChange={(event) => setAnimalPrice(event.target.value)} placeholder="0.00" /></div>
+              <label className="field-label" htmlFor="animal-details">Detalles</label><textarea id="animal-details" rows={3} maxLength={2000} value={animalDetails} onChange={(event) => setAnimalDetails(event.target.value)} placeholder="Describe el animalito, su tamaño, color u otras características" />
+              <label className="field-label" htmlFor="animal-image">Imagen <span className="field-hint">opcional · JPG, PNG o WebP, hasta 10 MB</span></label>
+              <input id="animal-image" type="file" accept="image/jpeg,image/png,image/webp" disabled={isReadingAnimalImage || isSavingAnimal} onChange={(event) => { void selectAnimalImage(event.target.files?.[0]); event.target.value = '' }} />
+              {isReadingAnimalImage && <p role="status">Procesando imagen…</p>}
+              {animalImage && <div className="animal-image-editor"><img src={animalImage} alt="Imagen seleccionada del animalito" /><button type="button" className="button button-secondary" disabled={isReadingAnimalImage || isSavingAnimal} onClick={() => setAnimalImage(null)}>Quitar imagen</button></div>}
+              {animalImageError && <p className="animal-form-error" role="alert">{animalImageError}</p>}
               <label className="field-label" htmlFor="animal-cargo">Cargo del animalito</label><input id="animal-cargo" required maxLength={100} value={animalCargo} onChange={(event) => setAnimalCargo(event.target.value)} placeholder="Voluntario" />
-              <div className="modal-actions"><button type="button" className="button button-quiet" onClick={closeModal}>Cancelar</button><button type="submit" className="button button-primary">Guardar animalito</button></div>
+              <div className="modal-actions"><button type="button" className="button button-quiet" onClick={closeModal}>Cancelar</button><button type="submit" className="button button-primary" disabled={isReadingAnimalImage || isSavingAnimal}>{isSavingAnimal ? 'Guardando…' : 'Guardar animalito'}</button></div>
             </form>}
             {modal.kind === 'charge' && <form onSubmit={saveCharge}>
               <label className="field-label" htmlFor="charge-participant">Participante</label><select id="charge-participant" required value={chargeParticipantId} onChange={(event) => setChargeParticipantId(event.target.value)}><option value="" disabled>Selecciona una persona</option>{participants.map((participant) => <option key={participant.id} value={participant.id}>{participant.name}</option>)}</select>
               <label className="field-label" htmlFor="charge-animal">Animalito</label><select id="charge-animal" required value={chargeAnimalId} onChange={(event) => setChargeAnimalId(event.target.value)}><option value="" disabled>Selecciona un animalito</option>{animals.map((animal) => <option key={animal.id} value={animal.id}>{animal.name}</option>)}</select>
+              <AnimalDetailButton key={selectedChargeAnimal?.id ?? 'no-animal'} animal={selectedChargeAnimal} />
               <label className="field-label" htmlFor="charge-year">Año del cargo</label><select id="charge-year" value={chargeYear} disabled={!isHistoryChargeForm} onChange={(event) => setChargeYear(Number(event.target.value))}><option value={historicalYear}>{historicalYear}</option><option value={currentEventYear}>{currentEventYear}</option></select>
               <label className="field-label" htmlFor="charge-fulfillment">Cumplimiento</label><select id="charge-fulfillment" value={chargeFulfillmentStatus} onChange={(event) => setChargeFulfillmentStatus(event.target.value as FulfillmentStatus)}>{fulfillmentStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select>
               {selectedChargeAnimal && <div className="charge-values"><div><span>Monto del animalito</span><strong>{currency.format(selectedChargeAnimal.price)}</strong></div><div><span className="field-label">Cargo registrado</span><strong className="selected-cargo">{selectedChargeAnimal.cargo ?? cargoTypes[0]}</strong></div></div>}
