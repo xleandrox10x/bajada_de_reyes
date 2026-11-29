@@ -466,6 +466,19 @@ function App() {
     setModal({ kind: 'charge', id })
   }
 
+  function previewCharge(charge: Charge) {
+    const animal = animals.find((item) => item.id === charge.animalId)
+    setPreviewHistory({
+      id: charge.id, source: 'charges', sourceId: charge.id,
+      participantId: charge.participantId,
+      participantName: participants.find((item) => item.id === charge.participantId)?.name ?? 'Sin participante',
+      animalId: charge.animalId, animalName: animal?.name ?? 'Sin animalito',
+      cargo: animal?.cargo ?? cargoTypes[0], detail: charge.observations,
+      eventYear: charge.eventYear, fulfillmentStatus: charge.fulfillmentStatus,
+      createdAt: charge.createdAt,
+    })
+  }
+
   function closeModal() {
     if (isSavingAnimal || isReadingAnimalImage) return
     setModal(null)
@@ -950,7 +963,7 @@ function App() {
                   <History size={17} />{isSavingHistory ? 'Guardando en Historial…' : `Guardar todos en Historial (${currentYearCharges.length})`}
                 </button>
               </div>
-              {filteredCharges.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Participante</th><th>Animalito</th><th>Monto</th><th>Cargo registrado</th><th>Observaciones</th><th>Fecha y hora</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{chargePagination.items.map((charge) => { const animal = animals.find((item) => item.id === charge.animalId); return <tr key={charge.id}>{selectionCell(charge.id, 'cargo')}<td className="name-cell">{participants.find((item) => item.id === charge.participantId)?.name ?? 'Sin participante'}</td><td><span className="animal-tag"><PawPrint size={13} />{animal?.name ?? 'Sin animalito'}</span></td><td className="amount-cell">{currency.format(animal?.price ?? charge.animalPrice)}</td><td>{animal?.cargo ?? cargoTypes[0]}</td><td className="observation-cell" title={charge.observations}>{charge.observations || '—'}</td><td>{formatDate(charge.createdAt)}</td><td><RowActions onEdit={() => openCharge(charge.id)} onDelete={() => removeCharge(charge)} /></td></tr> })}</tbody></table></div><Pagination currentPage={chargePagination.currentPage} pageCount={chargePagination.pageCount} totalItems={filteredCharges.length} label="cargos" onPageChange={setChargePage} /></> : <EmptyState icon={ClipboardList} title={search ? 'No encontramos coincidencias' : 'Aún no hay cargos'} detail={search ? 'Prueba con otro participante o animalito.' : 'Asigna uno o más animalitos a cada participante y agrega las observaciones necesarias.'} actionLabel={!search && participants.length && animals.length ? 'Asignar cargo' : undefined} onAction={!search && participants.length && animals.length ? () => openCharge() : undefined} />}
+              {filteredCharges.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Participante</th><th>Animalito</th><th>Monto</th><th>Cargo registrado</th><th>Observaciones</th><th>Fecha y hora</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{chargePagination.items.map((charge) => { const animal = animals.find((item) => item.id === charge.animalId); return <tr key={charge.id}>{selectionCell(charge.id, 'cargo')}<td className="name-cell">{participants.find((item) => item.id === charge.participantId)?.name ?? 'Sin participante'}</td><td><span className="animal-tag"><PawPrint size={13} />{animal?.name ?? 'Sin animalito'}</span></td><td className="amount-cell">{currency.format(animal?.price ?? charge.animalPrice)}</td><td>{animal?.cargo ?? cargoTypes[0]}</td><td className="observation-cell" title={charge.observations}>{charge.observations || '—'}</td><td>{formatDate(charge.createdAt)}</td><td><div className="animal-row-actions"><button type="button" className="button button-secondary" aria-label={`Vista previa del cargo de ${participants.find((item) => item.id === charge.participantId)?.name ?? 'participante'}`} onClick={() => previewCharge(charge)}><Eye size={15} />Vista previa</button><RowActions onEdit={() => openCharge(charge.id)} onDelete={() => removeCharge(charge)} /></div></td></tr> })}</tbody></table></div><Pagination currentPage={chargePagination.currentPage} pageCount={chargePagination.pageCount} totalItems={filteredCharges.length} label="cargos" onPageChange={setChargePage} /></> : <EmptyState icon={ClipboardList} title={search ? 'No encontramos coincidencias' : 'Aún no hay cargos'} detail={search ? 'Prueba con otro participante o animalito.' : 'Asigna uno o más animalitos a cada participante y agrega las observaciones necesarias.'} actionLabel={!search && participants.length && animals.length ? 'Asignar cargo' : undefined} onAction={!search && participants.length && animals.length ? () => openCharge() : undefined} />}
             </section>
           )}
 
@@ -978,12 +991,13 @@ function App() {
 
       {previewHistory && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPreviewHistory(null) }}>
         <section className="modal animal-preview" role="dialog" aria-modal="true" aria-labelledby="history-preview-title">
-          <div className="modal-heading"><div><p className="eyebrow">VISTA PREVIA DEL HISTORIAL · {previewHistory.eventYear}</p><h2 id="history-preview-title">{previewHistory.participantName}</h2></div><button autoFocus type="button" className="icon-button" aria-label="Cerrar vista previa" onClick={() => setPreviewHistory(null)}><X size={19} /></button></div>
+          <div className="modal-heading"><div><p className="eyebrow">{previewHistory.source === 'charges' ? 'VISTA PREVIA DEL CARGO' : 'VISTA PREVIA DEL HISTORIAL'} · {previewHistory.eventYear}</p><h2 id="history-preview-title">{previewHistory.participantName}</h2></div><button autoFocus type="button" className="icon-button" aria-label="Cerrar vista previa" onClick={() => setPreviewHistory(null)}><X size={19} /></button></div>
           {historyPreviewAnimal?.imageUrl ? <img className="animal-preview-image" src={historyPreviewAnimal.imageUrl} alt={historyPreviewAnimal.name} /> : <div className="animal-no-image"><PawPrint size={42} /><span>Sin imagen adjunta</span></div>}
           <dl className="animal-attributes">
             <div><dt>Participante</dt><dd>{previewHistory.participantName}</dd></div>
             <div><dt>Año</dt><dd>{previewHistory.eventYear}</dd></div>
             <div><dt>Cargo</dt><dd>{previewHistory.cargo}</dd></div>
+            {previewHistory.source === 'charges' && <div><dt>Monto</dt><dd>{currency.format(historyPreviewAnimal?.price ?? charges.find((item) => item.id === previewHistory.sourceId)?.animalPrice ?? 0)}</dd></div>}
             <div><dt>Animal relacionado</dt><dd>{previewHistory.animalName || 'Sin animal relacionado'}</dd></div>
             <div><dt>Observaciones / detalle del registro</dt><dd>{previewHistory.detail || 'Sin observaciones'}</dd></div>
             <div><dt>Cumplimiento</dt><dd>{previewHistory.fulfillmentStatus}</dd></div>
