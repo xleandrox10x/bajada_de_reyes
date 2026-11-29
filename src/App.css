@@ -29,6 +29,10 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .animal-quick-details { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
 .animal-quick-preview > small { color: #859082; font-size: 10px; }
 .animal-quick-preview.is-pinned { pointer-events: auto; }
+.refresh-records { flex-shrink: 0; color: #42634d; }
+.refresh-spinning { animation: refresh-spin .8s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .refresh-spinning { animation: none; } }
 .animal-row-actions { display: flex; align-items: center; gap: 10px; }
 .animal-image-editor { display: flex; align-items: center; gap: 15px; margin-top: 12px; }
 .animal-image-editor img { width: 120px; height: 100px; object-fit: contain; background: #f5f4ef; border-radius: 8px; }

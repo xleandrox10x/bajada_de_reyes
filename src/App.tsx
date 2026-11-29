@@ -12,6 +12,7 @@ import {
   PawPrint,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Sparkles,
   Trash2,
@@ -312,6 +313,8 @@ function App() {
   const [responsiblePickerFor, setResponsiblePickerFor] = useState<string | null>(null)
   const [responsibleSearch, setResponsibleSearch] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [refreshMessage, setRefreshMessage] = useState('')
   const [databaseError, setDatabaseError] = useState('')
   const [reloadToken, setReloadToken] = useState(0)
   const [view, setView] = useState<View>('inicio')
@@ -372,15 +375,29 @@ function App() {
         setCharges(data.charges)
         setCollectedAmounts(data.collectedAmounts)
         setHistoricalRecords(data.historicalRecords)
+        if (reloadToken > 0) {
+          setSelectedIds([])
+          setRefreshMessage('Registros actualizados.')
+        }
       })
       .catch((error: unknown) => {
-        if (active) setDatabaseError(errorMessage(error))
+        if (active) { setDatabaseError(errorMessage(error)); setRefreshMessage('No se pudieron actualizar los registros.') }
       })
       .finally(() => {
-        if (active) setIsLoading(false)
+        if (active) { setIsLoading(false); setIsRefreshing(false) }
       })
     return () => { active = false }
   }, [reloadToken])
+
+  function refreshRecords() {
+    if (isRefreshing) return
+    setIsRefreshing(true)
+    setRefreshMessage('Actualizando registros…')
+    setDatabaseError('')
+    setReloadToken((token) => token + 1)
+  }
+
+  const refreshButton = <button type="button" className="icon-button refresh-records" aria-label="Actualizar registros" title="Actualizar registros desde Supabase" disabled={isRefreshing || isDeleting || isSavingHistory} onClick={refreshRecords}><RefreshCw size={17} className={isRefreshing ? 'refresh-spinning' : undefined} /></button>
 
   const totalAssigned = useMemo(
     () => charges.reduce((total, charge) => total + (animals.find((animal) => animal.id === charge.animalId)?.price ?? charge.animalPrice), 0),
@@ -849,6 +866,7 @@ function App() {
         </header>
 
         <div className="page-content">
+          <p className="sr-only" role="status" aria-live="polite">{refreshMessage}</p>
           {databaseError && <div className="database-alert" role="alert"><span>{databaseError}</span><button type="button" onClick={() => { setIsLoading(true); setDatabaseError(''); setReloadToken((token) => token + 1) }}>Reintentar</button></div>}
           <section className="page-heading">
             <div>
@@ -882,7 +900,7 @@ function App() {
 
               <section className="dashboard-grid">
                 <div className="panel recent-panel">
-                  <div className="panel-heading"><div><p className="eyebrow">MOVIMIENTOS</p><h2>Asignaciones recientes</h2></div><button type="button" className="text-button" onClick={() => setView('cargos')}>Ver cargos <ChevronRight size={15} /></button></div>
+                  <div className="panel-heading"><div><p className="eyebrow">MOVIMIENTOS</p><h2>Asignaciones recientes</h2></div>{refreshButton}<button type="button" className="text-button" onClick={() => setView('cargos')}>Ver cargos <ChevronRight size={15} /></button></div>
                   {latestCharges.length ? (
                     <div className="table-wrap"><table><thead><tr><th>Participante</th><th>Animalito</th><th>Monto</th><th>Cargo</th><th>Fecha y hora</th></tr></thead><tbody>
                       {latestCharges.map((charge) => { const animal = animals.find((item) => item.id === charge.animalId); return <tr key={charge.id}><td className="name-cell">{participants.find((item) => item.id === charge.participantId)?.name ?? 'Sin participante'}</td><td><span className="animal-tag"><PawPrint size={13} />{animal?.name ?? 'Sin animalito'}</span></td><td className="amount-cell">{currency.format(animal?.price ?? charge.animalPrice)}</td><td>{animal?.cargo ?? cargoTypes[0]}</td><td>{formatDate(charge.createdAt)}</td></tr> })}
@@ -903,7 +921,7 @@ function App() {
           {view === 'participantes' && (
             <section className="panel data-panel">
               <div className="bulk-actions"><label><input type="checkbox" aria-label="Seleccionar todos los resultados filtrados" disabled={!visibleRows.length || isDeleting} checked={visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...visibleRows.map((row) => row.id)])] : selectedIds.filter((id) => !visibleRows.some((row) => row.id === id)))} /> Seleccionar resultados ({visibleRows.length})</label><span>{selectedInTab.length} seleccionados</span><button type="button" className="button button-secondary danger-action" disabled={!selectedInTab.length || isDeleting} onClick={() => deleteRows(false)}>Eliminar seleccionados</button><button type="button" className="button button-secondary danger-action" disabled={!tabRows.length || isDeleting} onClick={() => deleteRows(true)}>Eliminar todos ({tabRows.length})</button></div>
-              <div className="panel-toolbar"><div><p className="eyebrow">PADRÓN FAMILIAR</p><h2>{participants.length} {participants.length === 1 ? 'participante' : 'participantes'}</h2></div><SearchBox value={search} onChange={(value) => { setSearch(value); setParticipantPage(1) }} placeholder="Buscar participante" /></div>
+              <div className="panel-toolbar"><div><p className="eyebrow">PADRÓN FAMILIAR</p><h2>{participants.length} {participants.length === 1 ? 'participante' : 'participantes'}</h2></div>{refreshButton}<SearchBox value={search} onChange={(value) => { setSearch(value); setParticipantPage(1) }} placeholder="Buscar participante" /></div>
               {filteredParticipants.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Participante</th><th>Fecha de registro</th><th>Cargos</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{participantPagination.items.map((participant) => <tr key={participant.id}>{selectionCell(participant.id, participant.name)}<td className="name-cell">{participant.name}</td><td>{formatDate(participant.createdAt)}</td><td>{charges.filter((charge) => charge.participantId === participant.id).length}</td><td><RowActions onEdit={() => openParticipant(participant.id)} onDelete={() => removeParticipant(participant)} /></td></tr>)}</tbody></table></div><Pagination currentPage={participantPagination.currentPage} pageCount={participantPagination.pageCount} totalItems={filteredParticipants.length} label="participantes" onPageChange={setParticipantPage} /></> : <EmptyState icon={UsersRound} title={search ? 'No encontramos coincidencias' : 'Todavía no hay participantes'} detail={search ? 'Prueba con otro nombre.' : 'Agrega a las personas que participarán en la celebración.'} actionLabel={!search ? 'Agregar participante' : undefined} onAction={!search ? () => openParticipant() : undefined} />}
             </section>
           )}
@@ -911,7 +929,7 @@ function App() {
           {view === 'animalitos' && (
             <section className="panel data-panel">
               <div className="bulk-actions"><label><input type="checkbox" aria-label="Seleccionar todos los resultados filtrados" disabled={!visibleRows.length || isDeleting} checked={visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...visibleRows.map((row) => row.id)])] : selectedIds.filter((id) => !visibleRows.some((row) => row.id === id)))} /> Seleccionar resultados ({visibleRows.length})</label><span>{selectedInTab.length} seleccionados</span><button type="button" className="button button-secondary danger-action" disabled={!selectedInTab.length || isDeleting} onClick={() => deleteRows(false)}>Eliminar seleccionados</button><button type="button" className="button button-secondary danger-action" disabled={!tabRows.length || isDeleting} onClick={() => deleteRows(true)}>Eliminar todos ({tabRows.length})</button></div>
-              <div className="panel-toolbar"><div><p className="eyebrow">CATÁLOGO DEL PESEBRE</p><h2>{animals.length} {animals.length === 1 ? 'animalito' : 'animalitos'}</h2></div><SearchBox value={search} onChange={(value) => { setSearch(value); setAnimalPage(1) }} placeholder="Buscar animalito" /></div>
+              <div className="panel-toolbar"><div><p className="eyebrow">CATÁLOGO DEL PESEBRE</p><h2>{animals.length} {animals.length === 1 ? 'animalito' : 'animalitos'}</h2></div>{refreshButton}<SearchBox value={search} onChange={(value) => { setSearch(value); setAnimalPage(1) }} placeholder="Buscar animalito" /></div>
               {filteredAnimals.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Animalito</th><th>Detalles</th><th>Cargo registrado</th><th>Fecha y hora</th><th>Asignaciones</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{animalPagination.items.map((animal) => { const assignmentCount = charges.filter((item) => item.animalId === animal.id).length; return <tr key={animal.id}>{selectionCell(animal.id, animal.name)}<td><span className="name-with-icon"><span className="animal-avatar">{animal.imageUrl ? <img src={animal.imageUrl} alt="" className="animal-thumbnail" /> : <PawPrint size={16} />}</span><span className="name-cell">{animal.name}</span></span></td><td className="observation-cell" title={animal.details}>{animal.details || '—'}</td><td>{animal.cargo ?? cargoTypes[0]}</td><td>{formatDate(animal.createdAt)}</td><td>{assignmentCount}</td><td><div className="animal-row-actions"><button type="button" className="button button-secondary" onClick={() => setPreviewAnimal(animal)} aria-label={`Vista previa de ${animal.name}`}><Eye size={15} />Vista previa</button><RowActions onEdit={() => openAnimal(animal.id)} onDelete={() => removeAnimal(animal)} /></div></td></tr> })}</tbody></table></div><Pagination currentPage={animalPagination.currentPage} pageCount={animalPagination.pageCount} totalItems={filteredAnimals.length} label="animalitos" onPageChange={setAnimalPage} /></> : <EmptyState icon={PawPrint} title={search ? 'No encontramos coincidencias' : 'El catálogo está vacío'} detail={search ? 'Prueba con otro nombre o cargo.' : 'Registra los animalitos con sus detalles, cargo y una imagen opcional.'} actionLabel={!search ? 'Agregar animalito' : undefined} onAction={!search ? () => openAnimal() : undefined} />}
             </section>
           )}
@@ -919,7 +937,7 @@ function App() {
           {view === 'cargos' && (
             <section className="panel data-panel">
               <div className="bulk-actions"><label><input type="checkbox" aria-label="Seleccionar todos los resultados filtrados" disabled={!visibleRows.length || isDeleting} checked={visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...visibleRows.map((row) => row.id)])] : selectedIds.filter((id) => !visibleRows.some((row) => row.id === id)))} /> Seleccionar resultados ({visibleRows.length})</label><span>{selectedInTab.length} seleccionados</span><button type="button" className="button button-secondary danger-action" disabled={!selectedInTab.length || isDeleting} onClick={() => deleteRows(false)}>Eliminar seleccionados</button><button type="button" className="button button-secondary danger-action" disabled={!tabRows.length || isDeleting} onClick={() => deleteRows(true)}>Eliminar todos ({tabRows.length})</button></div>
-              <div className="panel-toolbar"><div><p className="eyebrow">ASIGNACIONES {currentEventYear}</p><h2>{currentYearCharges.length} {currentYearCharges.length === 1 ? 'cargo registrado' : 'cargos registrados'}</h2></div><SearchBox value={search} onChange={(value) => { setSearch(value); setChargePage(1) }} placeholder="Buscar participante o animalito" /></div>
+              <div className="panel-toolbar"><div><p className="eyebrow">ASIGNACIONES {currentEventYear}</p><h2>{currentYearCharges.length} {currentYearCharges.length === 1 ? 'cargo registrado' : 'cargos registrados'}</h2></div>{refreshButton}<SearchBox value={search} onChange={(value) => { setSearch(value); setChargePage(1) }} placeholder="Buscar participante o animalito" /></div>
               <div className="history-transfer">
                 <div><strong>Guardar los cargos de {currentEventYear}</strong><p>Incluye todos los registros, aunque tengas una búsqueda activa. Los cargos se conservan aquí y los ya guardados mantienen su cumplimiento en Historial.</p></div>
                 <button type="button" className="button button-primary" onClick={saveChargesToHistory} disabled={isSavingHistory || isDeleting || !currentYearCharges.length}>
@@ -933,7 +951,7 @@ function App() {
           {view === 'historial' && (
             <section className="panel data-panel">
               <div className="bulk-actions"><label><input type="checkbox" aria-label="Seleccionar todos los resultados filtrados" disabled={!visibleRows.length || isDeleting} checked={visibleRows.length > 0 && visibleRows.every((row) => selectedIds.includes(row.id))} onChange={(event) => setSelectedIds(event.target.checked ? [...new Set([...selectedIds, ...visibleRows.map((row) => row.id)])] : selectedIds.filter((id) => !visibleRows.some((row) => row.id === id)))} /> Seleccionar resultados ({visibleRows.length})</label><span>{selectedInTab.length} seleccionados</span><button type="button" className="button button-secondary danger-action" disabled={!selectedInTab.length || isDeleting} onClick={() => deleteRows(false)}>Eliminar seleccionados</button><button type="button" className="button button-secondary danger-action" disabled={!tabRows.length || isDeleting} onClick={() => deleteRows(true)}>Eliminar todos ({tabRows.length})</button></div>
-              <div className="panel-toolbar history-toolbar"><div><p className="eyebrow">REGISTRO POR AÑO</p><h2>{filteredHistory.length} {filteredHistory.length === 1 ? 'cargo en historial' : 'cargos en historial'}</h2></div><div className="history-filters"><label className="year-filter"><span>Año</span><select value={historyYearFilter} onChange={(event) => { setHistoryYearFilter(event.target.value as 'Todos' | '2026' | '2027'); setHistoryPage(1) }}><option value="Todos">Todos</option><option value="2026">2026</option><option value="2027">2027</option></select></label><SearchBox value={search} onChange={(value) => { setSearch(value); setHistoryPage(1) }} placeholder="Buscar participante o cargo" /></div></div>
+              <div className="panel-toolbar history-toolbar"><div><p className="eyebrow">REGISTRO POR AÑO</p><h2>{filteredHistory.length} {filteredHistory.length === 1 ? 'cargo en historial' : 'cargos en historial'}</h2></div>{refreshButton}<div className="history-filters"><label className="year-filter"><span>Año</span><select value={historyYearFilter} onChange={(event) => { setHistoryYearFilter(event.target.value as 'Todos' | '2026' | '2027'); setHistoryPage(1) }}><option value="Todos">Todos</option><option value="2026">2026</option><option value="2027">2027</option></select></label><SearchBox value={search} onChange={(value) => { setSearch(value); setHistoryPage(1) }} placeholder="Buscar participante o cargo" /></div></div>
               {filteredHistory.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Año</th><th>Participante</th><th>Cargo</th><th>Animal relacionado</th><th>Observaciones / detalle</th><th>Cumplimiento</th><th>Fecha y hora</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{historyPagination.items.map((entry) => <tr key={entry.id}>{selectionCell(entry.id, 'registro')}<td>{entry.eventYear}</td><td className="name-cell">{entry.participantName}</td><td>{entry.cargo}</td><td>{entry.animalName || '—'}</td><td className="observation-cell" title={entry.detail}>{entry.detail || '—'}</td><td><select className="fulfillment-select" aria-label={`Cumplimiento de ${entry.participantName}`} value={entry.fulfillmentStatus} onChange={(event) => updateHistoryFulfillmentStatus(entry, event.target.value as FulfillmentStatus)}>{fulfillmentStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select></td><td>{formatDate(entry.createdAt)}</td><td><button type="button" className="button button-secondary" aria-label={`Vista previa del registro de ${entry.participantName}, año ${entry.eventYear}`} onClick={() => setPreviewHistory(entry)}><Eye size={15} />Vista previa</button></td></tr>)}</tbody></table></div><Pagination currentPage={historyPagination.currentPage} pageCount={historyPagination.pageCount} totalItems={filteredHistory.length} label="cargos del historial" onPageChange={setHistoryPage} /></> : <EmptyState icon={History} title={search || historyYearFilter !== 'Todos' ? 'No encontramos cargos' : 'Aún no hay historial'} detail={search || historyYearFilter !== 'Todos' ? 'Prueba con otro año o término de búsqueda.' : 'Guarda los cargos desde el botón Guardar todos en Historial del módulo Cargos.'} />}
             </section>
           )}
@@ -945,7 +963,7 @@ function App() {
               <div className="collection-buttons" aria-label="Registrar monto recaudado">
                 {collectedAmountOptions.map((amount) => <button key={amount} type="button" className="collection-button" onClick={() => recordCollectedAmount(amount)}>{currency.format(amount)}</button>)}
               </div>
-              <div className="panel-toolbar"><div><p className="eyebrow">MOVIMIENTOS</p><h2>Montos registrados</h2></div></div>
+              <div className="panel-toolbar"><div><p className="eyebrow">MOVIMIENTOS</p><h2>Montos registrados</h2></div>{refreshButton}</div>
               {collectedAmounts.length ? <><div className="table-wrap"><table><thead><tr><th className="selection-cell"><span className="sr-only">Seleccionar</span></th><th>Monto recaudado</th><th>Estado</th><th>Responsable</th><th>Fecha y hora</th><th className="actions-heading">Acciones</th></tr></thead><tbody>{collectedPagination.items.map((entry) => <tr key={entry.id}>{selectionCell(entry.id, 'registro')}<td className="amount-cell">{currency.format(entry.amount)}</td><td><select className={`status-select ${entry.status === 'Pagado' ? 'is-paid' : 'is-pending'}`} aria-label={`Estado de ${currency.format(entry.amount)}`} value={entry.status} onChange={(event) => updateCollectedStatus(entry, event.target.value as CollectionStatus)}><option value="Pagado">Pagado</option><option value="Pendiente">Pendiente</option></select></td><td><button type="button" className="responsible-button" onClick={() => openResponsiblePicker(entry.id)}>{participants.find((participant) => participant.id === entry.responsibleId)?.name ?? 'Elegir participante'}</button></td><td>{formatDate(entry.createdAt)}</td><td><div className="row-actions"><button type="button" className="icon-button danger-action" aria-label={`Eliminar ${currency.format(entry.amount)}`} title="Eliminar" onClick={() => removeCollectedAmount(entry)}><Trash2 size={15} /></button></div></td></tr>)}</tbody></table></div><Pagination currentPage={collectedPagination.currentPage} pageCount={collectedPagination.pageCount} totalItems={collectedAmounts.length} label="montos recaudados" onPageChange={setCollectedPage} /></> : <EmptyState icon={CircleDollarSign} title="Aún no hay montos" detail="Pulsa una denominación para registrarla; luego aparecerán en la fila los combos de Estado y Responsable." />}
             </section>
           )}
