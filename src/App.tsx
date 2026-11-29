@@ -753,7 +753,13 @@ function App() {
     setIsExporting(true)
     try {
       const createdAt = makeTimestamp()
-      const pdf = createModulePdf(pageTitle, exportHeaders, exportRows)
+      const pdfHeaders = view === 'historial'
+        ? ['Año', 'Participante', 'Animal relacionado', 'Cargo/Detalle']
+        : exportHeaders
+      const pdfRows = view === 'historial'
+        ? filteredHistory.map((entry) => [entry.eventYear, entry.participantName, entry.animalName, entry.detail.replace(/[—–]/g, ' ').replace(/[^\S\r\n]+/g, ' ').trim()])
+        : exportRows
+      const pdf = createModulePdf(pageTitle, pdfHeaders, pdfRows)
       const url = URL.createObjectURL(pdf)
       const link = document.createElement('a')
       link.href = url
