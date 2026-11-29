@@ -14,6 +14,8 @@ Para habilitar los detalles y la imagen opcional de animalitos en una base exist
 
 ## Historial y eliminación
 
+Para habilitar los nuevos botones de recaudación S/ 2, 3, 4 y 5 en una base existente, ejecuta `supabase/collection-amounts.sql` en el SQL Editor. Los botones disponibles son S/ 0.20, 0.50, 0.70, 1, 2, 3, 4 y 5; los pagos anteriores se conservan.
+
 Los cargos activos se archivan únicamente al pulsar **Exportar PDF y guardar historial**. La exportación a Excel no modifica el historial. Al repetir la exportación a PDF se actualizan los cargos ya archivados sin duplicarlos. Los registros históricos de años anteriores se conservan.
 
 Cada pestaña permite marcar filas, seleccionar todos los resultados filtrados y eliminar los seleccionados o todos los registros de esa pestaña, con confirmación. Para eliminar participantes o animalitos con cargos asignados, primero hay que eliminar o reasignar esos cargos. Eliminar cargos activos no elimina sus copias archivadas.

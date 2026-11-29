@@ -39,7 +39,7 @@ alter table public.charges
 
 create table if not exists public.collected_amounts (
   id uuid primary key default gen_random_uuid(),
-  amount numeric(4, 2) not null check (amount in (0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00)),
+  amount numeric(4, 2) not null check (amount in (0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 2.00, 3.00, 4.00, 5.00)),
   status text not null default 'Pendiente' check (status in ('Pagado', 'Pendiente')),
   responsible_id uuid references public.participants(id) on delete set null,
   created_at timestamptz not null default now()
@@ -59,6 +59,11 @@ create table if not exists public.historial (
 
 alter table public.collected_amounts
   add column if not exists status text not null default 'Pagado';
+alter table public.collected_amounts
+  drop constraint if exists collected_amounts_amount_check;
+alter table public.collected_amounts
+  add constraint collected_amounts_amount_check
+  check (amount in (0.10, 0.20, 0.30, 0.40, 0.50, 0.60, 0.70, 0.80, 0.90, 1.00, 2.00, 3.00, 4.00, 5.00));
 alter table public.collected_amounts
   add column if not exists responsible_id uuid references public.participants(id) on delete set null;
 alter table public.collected_amounts

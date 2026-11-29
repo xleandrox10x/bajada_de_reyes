@@ -74,7 +74,7 @@ const tablePageSize = 10
 const historicalYear = 2026
 const currentEventYear = 2027
 const fulfillmentStatuses: FulfillmentStatus[] = ['Cumplió', 'En espera', 'No cumplió']
-const collectedAmountOptions = Array.from({ length: 10 }, (_, index) => Number(((index + 1) / 10).toFixed(2)))
+const collectedAmountOptions = [0.20, 0.50, 0.70, 1, 2, 3, 4, 5]
 
 const navigation: { id: View; label: string; icon: LucideIcon }[] = [
   { id: 'inicio', label: 'Resumen', icon: House },
