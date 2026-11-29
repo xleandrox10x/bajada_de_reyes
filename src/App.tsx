@@ -26,6 +26,7 @@ import { createModulePdf } from './lib/pdf'
 import Dashboard from './Dashboard'
 import { readAnimalImage } from './lib/animalImage'
 import AnimalDetailButton from './AnimalDetailButton'
+import SearchableSelect from './SearchableSelect'
 
 type View = 'inicio' | 'dashboard' | 'participantes' | 'animalitos' | 'cargos' | 'historial' | 'recaudado'
 type Participant = { id: string; name: string; createdAt: string }
@@ -1035,8 +1036,8 @@ function App() {
               <div className="modal-actions"><button type="button" className="button button-quiet" onClick={closeModal}>Cancelar</button><button type="submit" className="button button-primary" disabled={isReadingAnimalImage || isSavingAnimal}>{isSavingAnimal ? 'Guardando…' : 'Guardar animalito'}</button></div>
             </form>}
             {modal.kind === 'charge' && <form onSubmit={saveCharge}>
-              <label className="field-label" htmlFor="charge-participant">Participante</label><select id="charge-participant" required value={chargeParticipantId} onChange={(event) => setChargeParticipantId(event.target.value)}><option value="" disabled>Selecciona una persona</option>{participants.map((participant) => <option key={participant.id} value={participant.id}>{participant.name}</option>)}</select>
-              <label className="field-label" htmlFor="charge-animal">Animalito</label><select id="charge-animal" required value={chargeAnimalId} onChange={(event) => setChargeAnimalId(event.target.value)}><option value="" disabled>Selecciona un animalito</option>{animals.map((animal) => <option key={animal.id} value={animal.id}>{animal.name}</option>)}</select>
+              <label className="field-label" htmlFor="charge-participant">Participante</label><SearchableSelect id="charge-participant" value={chargeParticipantId} onChange={setChargeParticipantId} options={participants} placeholder="Buscar participante…" />
+              <label className="field-label" htmlFor="charge-animal">Animalito</label><SearchableSelect id="charge-animal" value={chargeAnimalId} onChange={setChargeAnimalId} options={animals} placeholder="Buscar animalito…" />
               <AnimalDetailButton key={selectedChargeAnimal?.id ?? 'no-animal'} animal={selectedChargeAnimal} />
               <label className="field-label" htmlFor="charge-year">Año del cargo</label><select id="charge-year" value={chargeYear} disabled={!isHistoryChargeForm} onChange={(event) => setChargeYear(Number(event.target.value))}><option value={historicalYear}>{historicalYear}</option><option value={currentEventYear}>{currentEventYear}</option></select>
               <label className="field-label" htmlFor="charge-fulfillment">Cumplimiento</label><select id="charge-fulfillment" value={chargeFulfillmentStatus} onChange={(event) => setChargeFulfillmentStatus(event.target.value as FulfillmentStatus)}>{fulfillmentStatuses.map((status) => <option key={status} value={status}>{status}</option>)}</select>
